@@ -1,0 +1,95 @@
+{
+  "name": "oslari",
+  "productName": "Oslari",
+  "version": "1.0.0",
+  "description": "A visual tool for rewriting Git history",
+  "main": "dist/main.js",
+  "scripts": {
+    "compile": "tsc -p tsconfig.main.json",
+    "typecheck:renderer": "tsc --noEmit -p tsconfig.json",
+    "compile:renderer": "npm run typecheck:renderer && vite build",
+    "compile:all": "npm run compile && npm run compile:renderer",
+    "start": "npm run compile:all && electron .",
+    "dev": "npm run compile && concurrently -k \"vite\" \"cross-env VITE_DEV_SERVER_URL=http://localhost:5173 wait-on http://localhost:5173 && electron . --enable-logging\"",
+    "dev:renderer": "vite",
+    "watch": "tsc -p tsconfig.main.json --watch",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:verbose": "jest --verbose",
+    "test:e2e": "npm run compile:all && npx playwright test",
+    "test:e2e:headed": "npm run compile:all && npx playwright test --headed",
+    "test:e2e:debug": "npm run compile:all && npx playwright test --debug",
+    "build": "npm run compile:all && electron-builder",
+    "build:win": "npm run compile:all && electron-builder --win",
+    "build:mac": "npm run compile:all && electron-builder --mac",
+    "build:linux": "npm run compile:all && electron-builder --linux",
+    "publish": "npm run compile:all && electron-builder --publish always"
+  },
+  "keywords": [
+    "electron",
+    "git",
+    "rebase",
+    "history"
+  ],
+  "author": "Jorge Branco",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jorgedfbranco/oslari.git"
+  },
+  "build": {
+    "appId": "com.jorgebranco.oslari",
+    "productName": "Oslari",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "node_modules/**/*"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "renderer/icon.svg"
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "renderer/icon.svg"
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "renderer/icon.svg"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "jorgedfbranco",
+      "repo": "oslari"
+    }
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^25.0.3",
+    "@types/react": "^18.2.45",
+    "@types/react-dom": "^18.2.18",
+    "@vitejs/plugin-react": "^4.2.1",
+    "concurrently": "^8.2.2",
+    "cross-env": "^7.0.3",
+    "electron": "^28.3.3",
+    "electron-builder": "^24.9.1",
+    "jest": "^29.7.0",
+    "playwright": "^1.57.0",
+    "ts-jest": "^29.4.6",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.3",
+    "vite": "^5.0.10",
+    "wait-on": "^7.2.0"
+  },
+  "dependencies": {
+    "diff2html": "^3.4.48",
+    "electron-updater": "^6.1.7",
+    "highlight.js": "^11.9.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "simple-git": "^3.22.0"
+  }
+}

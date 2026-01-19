@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="grad1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#6366f1;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#8b5cf6;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="grad2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#a855f7;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#d946ef;stop-opacity:1" />
+    </linearGradient>
+  </defs>
+  <!-- Background circle -->
+  <circle cx="64" cy="64" r="60" fill="url(#grad1)"/>
+  <!-- Oslari/cocoon shape -->
+  <ellipse cx="64" cy="68" rx="20" ry="32" fill="#1e1b4b" opacity="0.3"/>
+  <ellipse cx="64" cy="68" rx="16" ry="28" fill="#312e81"/>
+  <!-- Emerging butterfly wing hints -->
+  <path d="M48 50 Q30 40 28 60 Q30 80 48 70 Q40 60 48 50" fill="url(#grad2)" opacity="0.8"/>
+  <path d="M80 50 Q98 40 100 60 Q98 80 80 70 Q88 60 80 50" fill="url(#grad2)" opacity="0.8"/>
+  <!-- Oslari segments -->
+  <ellipse cx="64" cy="48" rx="12" ry="6" fill="#4338ca" opacity="0.6"/>
+  <ellipse cx="64" cy="60" rx="14" ry="6" fill="#4338ca" opacity="0.5"/>
+  <ellipse cx="64" cy="72" rx="14" ry="6" fill="#4338ca" opacity="0.4"/>
+  <ellipse cx="64" cy="84" rx="12" ry="5" fill="#4338ca" opacity="0.3"/>
+  <!-- Git branch symbols -->
+  <circle cx="64" cy="54" r="3" fill="#e0e7ff"/>
+  <circle cx="64" cy="68" r="3" fill="#e0e7ff"/>
+  <circle cx="64" cy="82" r="3" fill="#e0e7ff"/>
+  <line x1="64" y1="57" x2="64" y2="65" stroke="#e0e7ff" stroke-width="2"/>
+  <line x1="64" y1="71" x2="64" y2="79" stroke="#e0e7ff" stroke-width="2"/>
+</svg>
