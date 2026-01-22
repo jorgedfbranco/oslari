@@ -68,6 +68,11 @@ export interface GitAPI {
   isRebaseInProgress: () => Promise<boolean>;
   abortRebase: () => Promise<void>;
 
+  // Edit commit mode
+  startEditCommit: (commitHash: string) => Promise<{ originalHead: string; originalBranch: string }>;
+  finishEditCommit: () => Promise<void>;
+  cancelEditCommit: (originalHead: string) => Promise<void>;
+
   // Rewrite method settings
   getRewriteMethod: () => Promise<RewriteMethod>;
   setRewriteMethod: (method: RewriteMethod) => Promise<void>;

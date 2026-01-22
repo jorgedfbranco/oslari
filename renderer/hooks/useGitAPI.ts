@@ -109,6 +109,19 @@ export function useGitAPI() {
     return window.gitAPI.abortRebase();
   }, []);
 
+  // Edit commit mode
+  const startEditCommit = useCallback((commitHash: string): Promise<{ originalHead: string; originalBranch: string }> => {
+    return window.gitAPI.startEditCommit(commitHash);
+  }, []);
+
+  const finishEditCommit = useCallback((): Promise<void> => {
+    return window.gitAPI.finishEditCommit();
+  }, []);
+
+  const cancelEditCommit = useCallback((originalHead: string): Promise<void> => {
+    return window.gitAPI.cancelEditCommit(originalHead);
+  }, []);
+
   const moveChanges = useCallback((spec: MoveChangesSpec): Promise<void> => {
     return window.gitAPI.moveChanges(spec);
   }, []);
@@ -213,6 +226,9 @@ export function useGitAPI() {
     deleteCommits,
     isRebaseInProgress,
     abortRebase,
+    startEditCommit,
+    finishEditCommit,
+    cancelEditCommit,
     moveChanges,
     deleteEmptyCommits,
     getRewriteMethod,

@@ -3,6 +3,7 @@ import { useApp } from '../context';
 import { LeftPanel } from './LeftPanel';
 import { RightPanel } from './RightPanel';
 import { GitConsole } from './GitConsole';
+import { EditModeBanner } from './EditModeBanner';
 
 export function Layout() {
   const { state, dispatch } = useApp();
@@ -81,6 +82,9 @@ export function Layout() {
 
   return (
     <>
+      {/* Edit Mode Banner */}
+      <EditModeBanner />
+
       {/* Left Panel */}
       {state.leftPanelVisible && (
         <>

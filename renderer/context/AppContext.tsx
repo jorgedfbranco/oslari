@@ -71,6 +71,15 @@ export interface AppState {
 
   // Diff line selection (for moving changes)
   selectedDiffLines: Set<string>; // Format: "hunkIndex-lineIndex"
+
+  // Edit commit mode
+  editMode: {
+    active: boolean;
+    commitHash: string | null;
+    commitMessage: string | null;
+    originalHead: string | null;
+    originalBranch: string | null;
+  } | null;
 }
 
 // Action types
@@ -114,7 +123,9 @@ type AppAction =
   | { type: 'BINARY_EXTENSIONS_CHANGED' }
   | { type: 'TOGGLE_DIFF_LINE_SELECTION'; payload: string }
   | { type: 'SELECT_DIFF_BLOCK'; payload: string[] }
-  | { type: 'CLEAR_DIFF_SELECTION' };
+  | { type: 'CLEAR_DIFF_SELECTION' }
+  | { type: 'ENTER_EDIT_MODE'; payload: { commitHash: string; commitMessage: string; originalHead: string; originalBranch: string } }
+  | { type: 'EXIT_EDIT_MODE' };
 
 // Initial state
 const initialState: AppState = {
@@ -153,6 +164,7 @@ const initialState: AppState = {
   toasts: [],
   binaryExtensionsVersion: 0,
   selectedDiffLines: new Set(),
+  editMode: null,
 };
 
 // Reducer
@@ -285,6 +297,19 @@ function appReducer(state: AppState, action: AppAction): AppState {
     }
     case 'CLEAR_DIFF_SELECTION':
       return { ...state, selectedDiffLines: new Set() };
+    case 'ENTER_EDIT_MODE':
+      return {
+        ...state,
+        editMode: {
+          active: true,
+          commitHash: action.payload.commitHash,
+          commitMessage: action.payload.commitMessage,
+          originalHead: action.payload.originalHead,
+          originalBranch: action.payload.originalBranch,
+        },
+      };
+    case 'EXIT_EDIT_MODE':
+      return { ...state, editMode: null };
     default:
       return state;
   }

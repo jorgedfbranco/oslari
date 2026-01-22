@@ -1280,6 +1280,50 @@ ipcMain.handle('abort-rebase', async () => {
   }
 });
 
+// Edit commit mode handlers
+ipcMain.handle('start-edit-commit', async (_event, commitHash: string) => {
+  if (!gitService) {
+    return { success: false, error: 'No repository opened' };
+  }
+
+  try {
+    const result = await gitService.startEditCommit(commitHash);
+    return { success: true, ...result };
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    return { success: false, error: errorMessage };
+  }
+});
+
+ipcMain.handle('finish-edit-commit', async () => {
+  if (!gitService) {
+    return { success: false, error: 'No repository opened' };
+  }
+
+  try {
+    await gitService.finishEditCommit();
+    gitService.clearRedoStack();
+    return { success: true };
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    return { success: false, error: errorMessage };
+  }
+});
+
+ipcMain.handle('cancel-edit-commit', async (_event, originalHead: string) => {
+  if (!gitService) {
+    return { success: false, error: 'No repository opened' };
+  }
+
+  try {
+    await gitService.cancelEditCommit(originalHead);
+    return { success: true };
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    return { success: false, error: errorMessage };
+  }
+});
+
 interface MoveChangesData {
   sourceCommit?: string;
   targetCommit: string;

@@ -477,11 +477,40 @@ export function CommitsList() {
     }
   }, [selectedRange, state.commits, gitAPI, dispatch, showToast, refreshCommits]);
 
+  // Handle starting edit mode on a commit
+  const handleStartEditCommit = useCallback(async (commit: Commit) => {
+    if (state.editMode?.active) {
+      showToast('Already in edit mode. Finish or cancel first.', 'error');
+      return;
+    }
+
+    try {
+      dispatch({ type: 'SET_LOADING', payload: { isLoading: true, message: 'Starting edit mode...' } });
+      const result = await gitAPI.startEditCommit(commit.hash);
+      dispatch({
+        type: 'ENTER_EDIT_MODE',
+        payload: {
+          commitHash: commit.hash,
+          commitMessage: commit.message,
+          originalHead: result.originalHead,
+          originalBranch: result.originalBranch,
+        },
+      });
+      showToast('Edit mode started. Make changes to files, then click Finish.', 'info');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to start edit mode';
+      showToast(message, 'error');
+    } finally {
+      dispatch({ type: 'SET_LOADING', payload: { isLoading: false } });
+    }
+  }, [state.editMode, gitAPI, dispatch, showToast]);
+
   // Context menu items
   const contextMenuItems: ContextMenuItem[] = useMemo(() => {
     const canMoveUp = selectedRange.contiguous && selectedRange.startIndex > 0;
     const canMoveDown = selectedRange.contiguous && selectedRange.endIndex < state.commits.length - 1;
     const selectionCount = state.selectedCommits.size;
+    const isInEditMode = state.editMode?.active === true;
 
     const items: ContextMenuItem[] = [
       {
@@ -535,6 +564,16 @@ export function CommitsList() {
       },
       { id: 'sep2', label: '', onClick: () => {}, separator: true },
       {
+        id: 'start-edit',
+        label: 'Start Changes on This Commit',
+        onClick: () => {
+          const commit = menuState.data as Commit;
+          handleStartEditCommit(commit);
+        },
+        disabled: selectionCount > 1 || isInEditMode,
+      },
+      { id: 'sep3', label: '', onClick: () => {}, separator: true },
+      {
         id: 'delete',
         label: state.selectedCommits.size > 1 ? 'Delete Commits' : 'Delete Commit',
         onClick: () => {
@@ -544,7 +583,7 @@ export function CommitsList() {
       },
     ];
     return items;
-  }, [menuState.data, state.selectedCommits.size, state.commits.length, selectedRange, showToast, handleMoveCommitsUp, handleMoveCommitsDown]);
+  }, [menuState.data, state.selectedCommits.size, state.commits.length, selectedRange, showToast, handleMoveCommitsUp, handleMoveCommitsDown, state.editMode, handleStartEditCommit]);
 
   const handleDeleteConfirm = useCallback(async () => {
     if (selectedCommitsList.length === 0) return;
@@ -786,6 +825,9 @@ export function CommitsList() {
             ? (isValidDropTarget ? 'drop-target' : 'drop-target-invalid')
             : '';
 
+          // Check if this commit is being edited
+          const isEditing = state.editMode?.commitHash === commit.hash;
+
           // Handler for clicking the insertion zone
           const handleInsertClick = (targetHash: string, pos: 'before' | 'after') => {
             setInsertTargetHash(targetHash);
@@ -808,7 +850,7 @@ export function CommitsList() {
                 </div>
               )}
               <div
-                className={`commit-item ${isSelected ? 'selected' : ''} ${isCurrent ? 'current' : ''} ${dropTargetClass}`}
+                className={`commit-item ${isSelected ? 'selected' : ''} ${isCurrent ? 'current' : ''} ${dropTargetClass} ${isEditing ? 'editing' : ''}`}
                 onClick={(e) => handleCommitClick(commit, index, e)}
                 onContextMenu={(e) => handleContextMenu(commit, e)}
                 onDragOver={(e) => handleDragOver(commit, e)}

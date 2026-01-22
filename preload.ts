@@ -304,6 +304,23 @@ const gitAPI: GitAPI = {
     if (!result.success) throw new Error(result.error);
   },
 
+  // Edit commit mode
+  startEditCommit: async (commitHash: string): Promise<{ originalHead: string; originalBranch: string }> => {
+    const result = await ipcRenderer.invoke('start-edit-commit', commitHash);
+    if (!result.success) throw new Error(result.error);
+    return { originalHead: result.originalHead, originalBranch: result.originalBranch };
+  },
+
+  finishEditCommit: async (): Promise<void> => {
+    const result = await ipcRenderer.invoke('finish-edit-commit');
+    if (!result.success) throw new Error(result.error);
+  },
+
+  cancelEditCommit: async (originalHead: string): Promise<void> => {
+    const result = await ipcRenderer.invoke('cancel-edit-commit', originalHead);
+    if (!result.success) throw new Error(result.error);
+  },
+
   moveChanges: async (spec: MoveChangesSpec): Promise<void> => {
     const result = await ipcRenderer.invoke('move-changes', spec);
     if (!result.success) throw new Error(result.error);

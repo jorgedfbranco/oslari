@@ -757,6 +757,147 @@ export class GitService {
     });
   }
 
+  /**
+   * Start editing a commit by initiating an interactive rebase with 'edit' action.
+   * The rebase will stop at the target commit, allowing the user to modify files.
+   * @returns The original HEAD and branch name for recovery purposes
+   */
+  async startEditCommit(commitHash: string): Promise<{ originalHead: string; originalBranch: string }> {
+    const shortHash = commitHash.substring(0, 7);
+    return this.execWithLog(`git rebase -i (edit commit ${shortHash})`, async () => {
+      // Check if rebase is already in progress
+      if (this.isRebaseInProgress()) {
+        throw new Error('A rebase is already in progress. Please finish or cancel it first.');
+      }
+
+      const originalHead = (await this.git.revparse(['HEAD'])).trim();
+      const originalBranch = (await this.getCurrentBranch()) || 'HEAD';
+
+      const allCommits = await this.getCommits();
+
+      const { index: targetIndex, fullHash } = this.findCommitByHash(allCommits, commitHash);
+      if (targetIndex === -1) {
+        throw new Error('Commit not found');
+      }
+
+      const parentOrRoot = await this.getParentOrRoot(fullHash!);
+
+      // Build todo list: 'edit' for target commit, 'pick' for others
+      const commitsToRebase = allCommits.slice(0, targetIndex + 1).reverse();
+      const todoLines = commitsToRebase.map(c => {
+        if (c.hash === fullHash) {
+          return `edit ${c.hash}`;
+        }
+        return `pick ${c.hash}`;
+      });
+
+      // Setup rebase files
+      const tmpDir = os.tmpdir();
+      const timestamp = Date.now();
+      const todoFile = path.join(tmpDir, `git-rebase-todo-${timestamp}`);
+      const todoScriptFile = path.join(tmpDir, `git-seq-editor-${timestamp}.sh`);
+
+      fs.writeFileSync(todoFile, todoLines.join('\n'));
+
+      const env: NodeJS.ProcessEnv = { ...process.env };
+      const todoFileUnix = todoFile.replace(/\\/g, '/');
+      const todoScriptContent = `#!/bin/sh\ncp "${todoFileUnix}" "$1"`;
+      fs.writeFileSync(todoScriptFile, todoScriptContent);
+      const todoScriptUnix = todoScriptFile.replace(/\\/g, '/');
+      env.GIT_SEQUENCE_EDITOR = `sh "${todoScriptUnix}"`;
+
+      const rebaseArgs = ['rebase', '-i', parentOrRoot];
+
+      try {
+        await this.git.env(env).raw(rebaseArgs);
+      } catch (e) {
+        // Interactive rebase with 'edit' will "fail" because it stops at the commit
+        // This is expected behavior - we just need to verify we're in rebase state
+        if (!this.isRebaseInProgress()) {
+          const errorMessage = e instanceof Error ? e.message : String(e);
+          throw new Error(`Failed to start edit mode: ${errorMessage}`);
+        }
+      }
+
+      // Verify we're now in a rebase-edit state
+      if (!this.isRebaseInProgress()) {
+        throw new Error('Failed to enter edit mode - rebase did not start');
+      }
+
+      // Cleanup temp files
+      try {
+        fs.unlinkSync(todoFile);
+        fs.unlinkSync(todoScriptFile);
+      } catch {
+        // Ignore cleanup errors
+      }
+
+      return { originalHead, originalBranch };
+    });
+  }
+
+  /**
+   * Finish editing the current commit by amending it and continuing the rebase.
+   */
+  async finishEditCommit(): Promise<void> {
+    return this.execWithLog('git commit --amend && git rebase --continue', async () => {
+      if (!this.isRebaseInProgress()) {
+        throw new Error('No rebase in progress. Cannot finish edit mode.');
+      }
+
+      // Stage all changes
+      await this.git.add(['-A']);
+
+      // Check if there are any staged changes
+      const status = await this.git.status();
+      const hasChanges = status.staged.length > 0 || status.modified.length > 0 || status.not_added.length > 0;
+
+      if (hasChanges) {
+        // Amend the commit with the new changes
+        // Use raw command because simple-git's commit() method treats array as message
+        await this.git.raw(['commit', '--amend', '--no-edit']);
+      }
+
+      // Continue the rebase
+      try {
+        await this.git.rebase(['--continue']);
+      } catch (e) {
+        // Check if we finished the rebase
+        if (this.isRebaseInProgress()) {
+          const status = await this.git.status();
+          if (status.conflicted.length > 0) {
+            throw new Error(`Merge conflict during rebase. Conflicted files: ${status.conflicted.join(', ')}`);
+          }
+          const errorMessage = e instanceof Error ? e.message : String(e);
+          throw new Error(`Failed to continue rebase: ${errorMessage}`);
+        }
+        // If rebase is no longer in progress, it completed successfully
+      }
+
+      // Save snapshot after successful completion
+      await this.saveHeadSnapshot('Edited commit contents');
+    });
+  }
+
+  /**
+   * Cancel the edit mode by aborting the rebase and restoring original state.
+   */
+  async cancelEditCommit(originalHead: string): Promise<void> {
+    return this.execWithLog('git rebase --abort (cancel edit)', async () => {
+      if (this.isRebaseInProgress()) {
+        await this.git.rebase(['--abort']);
+      }
+
+      // Ensure we're back to the original state
+      const currentHead = (await this.git.revparse(['HEAD'])).trim();
+      if (currentHead !== originalHead) {
+        await this.git.reset(['--hard', originalHead]);
+      }
+
+      await this.saveHeadSnapshot('Cancelled edit mode');
+    });
+  }
+
   async getBranches(): Promise<BranchInfo[]> {
     return this.execWithLog('git branch', async () => {
       // Use raw git command to get only local branches
