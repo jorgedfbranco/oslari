@@ -104,6 +104,7 @@ export interface Settings {
   rewriteMethod?: string;
   showWhitespace?: boolean;
   diffWhiteText?: boolean;
+  grayOutBaseBranchCommits?: boolean;
   [key: string]: unknown;
 }
 
@@ -149,4 +150,19 @@ export interface CommitFindResult {
   index: number;
   commit: Commit | null;
   fullHash: string | null;
+}
+
+// Move history tracking (session only)
+export interface MoveHistoryEntry {
+  id: string;
+  sourceCommitMessage: string;
+  targetCommitMessage: string;
+  filePath: string;
+  lineCount?: number; // For partial moves
+  timestamp: number;
+  // Actual content that was moved (for line-level highlighting)
+  movedContent?: {
+    additions: string[]; // Lines that were added (without +/- prefix)
+    deletions: string[]; // Lines that were deleted (without +/- prefix)
+  };
 }

@@ -97,6 +97,13 @@ export function CommitsList() {
     loadFilePaths();
   }, [state.filterSearchFiles, state.commits, state.commitFilePaths, gitAPI, dispatch, showToast]);
 
+  // Scroll to top when branch changes
+  useEffect(() => {
+    if (listRef.current) {
+      listRef.current.scrollTop = 0;
+    }
+  }, [state.currentBranch]);
+
   // Keyboard shortcuts
   const handleSelectAll = useCallback(() => {
     const allHashes = new Set(state.commits.map(c => c.hash));
@@ -159,6 +166,46 @@ export function CommitsList() {
       return false;
     });
   }, [state.commits, state.filterText, state.filterCaseSensitive, state.filterUseRegex, state.filterSearchFiles, state.commitFilePaths]);
+
+  // Compute move info for commits (for visual indicators)
+  const commitMoveInfo = useMemo(() => {
+    const info: Record<string, {
+      isSource: boolean;
+      isTarget: boolean;
+      relatedCommits: Array<{ message: string; isSource: boolean }>;
+      files: Array<{ path: string; lineCount?: number }>;
+    }> = {};
+
+    for (const move of state.moveHistory) {
+      const sourceSubject = move.sourceCommitMessage.split('\n')[0];
+      const targetSubject = move.targetCommitMessage.split('\n')[0];
+
+      // Find commits by matching first line of message
+      for (const commit of state.commits) {
+        const commitSubject = commit.message.split('\n')[0];
+
+        if (commitSubject === sourceSubject) {
+          if (!info[commit.hash]) {
+            info[commit.hash] = { isSource: true, isTarget: false, relatedCommits: [], files: [] };
+          }
+          info[commit.hash].isSource = true;
+          info[commit.hash].relatedCommits.push({ message: targetSubject, isSource: false });
+          info[commit.hash].files.push({ path: move.filePath, lineCount: move.lineCount });
+        }
+
+        if (commitSubject === targetSubject) {
+          if (!info[commit.hash]) {
+            info[commit.hash] = { isSource: false, isTarget: true, relatedCommits: [], files: [] };
+          }
+          info[commit.hash].isTarget = true;
+          info[commit.hash].relatedCommits.push({ message: sourceSubject, isSource: true });
+          info[commit.hash].files.push({ path: move.filePath, lineCount: move.lineCount });
+        }
+      }
+    }
+
+    return info;
+  }, [state.moveHistory, state.commits]);
 
   // Helper to select a commit and load its files
   const selectCommit = useCallback(async (commit: Commit, index: number) => {
@@ -663,6 +710,28 @@ export function CommitsList() {
         const sourceCommitData = state.commits.find(c => c.hash === data.sourceCommit);
         const sourceMessage = sourceCommitData?.message;
 
+        // Get the file diff before moving to capture moved content
+        let movedContent: { additions: string[]; deletions: string[] } | undefined;
+        try {
+          const fileDiff = await gitAPI.getFileDiff(data.sourceCommit, data.file);
+          if (fileDiff && fileDiff.hunks) {
+            const additions: string[] = [];
+            const deletions: string[] = [];
+            for (const hunk of fileDiff.hunks) {
+              for (const line of hunk.lines) {
+                if (line.type === 'addition') {
+                  additions.push(line.content);
+                } else if (line.type === 'deletion') {
+                  deletions.push(line.content);
+                }
+              }
+            }
+            movedContent = { additions, deletions };
+          }
+        } catch {
+          // Ignore errors getting diff content
+        }
+
         await gitAPI.moveChanges({
           sourceCommit: data.sourceCommit,
           targetCommit: commit.hash,
@@ -671,6 +740,20 @@ export function CommitsList() {
         });
 
         showToast(`Moved ${data.file} to commit ${commit.hash.substring(0, 7)}`, 'success');
+
+        // Record the move for visual tracking
+        dispatch({
+          type: 'RECORD_MOVE',
+          payload: {
+            id: Date.now().toString(),
+            sourceCommitMessage: sourceMessage || '',
+            targetCommitMessage: commit.message,
+            filePath: data.file,
+            timestamp: Date.now(),
+            movedContent,
+          },
+        });
+
         const newCommits = await refreshCommits();
 
         // Stay on the source commit (find by message since hash changed after rebase)
@@ -739,6 +822,31 @@ export function CommitsList() {
         dispatch({ type: 'CLEAR_DIFF_SELECTION' });
 
         showToast(`Moved ${data.lineCount} line${data.lineCount > 1 ? 's' : ''} to commit ${commit.hash.substring(0, 7)}`, 'success');
+
+        // Extract moved content from changes for line-level highlighting
+        const movedContent = {
+          additions: data.changes
+            .filter((c: { type: string }) => c.type === 'addition')
+            .map((c: { content: string }) => c.content),
+          deletions: data.changes
+            .filter((c: { type: string }) => c.type === 'deletion')
+            .map((c: { content: string }) => c.content),
+        };
+
+        // Record the move for visual tracking
+        dispatch({
+          type: 'RECORD_MOVE',
+          payload: {
+            id: Date.now().toString(),
+            sourceCommitMessage: sourceMessage || '',
+            targetCommitMessage: commit.message,
+            filePath: data.filePath,
+            lineCount: data.lineCount,
+            timestamp: Date.now(),
+            movedContent,
+          },
+        });
+
         const newCommits = await refreshCommits();
 
         // Stay on the source commit (find by message since hash changed after rebase)
@@ -781,12 +889,25 @@ export function CommitsList() {
     } finally {
       dispatch({ type: 'SET_LOADING', payload: { isLoading: false } });
     }
-  }, [gitAPI, state.currentBranch, dispatch, showToast, refreshCommits]);
+  }, [gitAPI, state.currentBranch, state.commits, dispatch, showToast, refreshCommits]);
+
+  // Handle loading base branch commits (show all commits)
+  const handleLoadBaseBranchCommits = useCallback(() => {
+    // Store the current commit count and base branch name before loading base branch commits
+    dispatch({ type: 'SET_BRANCH_COMMIT_COUNT', payload: state.commits.length });
+    dispatch({ type: 'SET_LOADED_BASE_BRANCH', payload: state.baseBranch });
+    dispatch({ type: 'SET_BASE_BRANCH', payload: null });
+  }, [dispatch, state.commits.length, state.baseBranch]);
 
   if (state.commits.length === 0) {
     return (
       <div id="commits-list" className="commits-list">
         <div className="empty-commits">No commits found</div>
+        {state.baseBranch && (
+          <div className="load-base-commits" onClick={handleLoadBaseBranchCommits}>
+            Load commits from <span className="branch-name">{state.baseBranch}</span>
+          </div>
+        )}
       </div>
     );
   }
@@ -828,6 +949,40 @@ export function CommitsList() {
           // Check if this commit is being edited
           const isEditing = state.editMode?.commitHash === commit.hash;
 
+          // Check if this commit is from the base branch (loaded after clicking "Load commits from X")
+          const isFromBaseBranch = state.branchCommitCount !== null && index >= state.branchCommitCount;
+          const isBaseBranchCommit = state.settings.grayOutBaseBranchCommits && isFromBaseBranch;
+
+          // Check if this commit was involved in a move
+          const moveInfo = commitMoveInfo[commit.hash];
+          const hasMoveIndicator = !!moveInfo;
+          const moveClass = moveInfo
+            ? (moveInfo.isSource && moveInfo.isTarget ? 'move-both' : moveInfo.isSource ? 'move-source' : 'move-target')
+            : '';
+
+          // Build tooltip for move indicator
+          const getMoveTooltip = () => {
+            if (!moveInfo) return '';
+            const parts: string[] = [];
+            if (moveInfo.isSource) {
+              const targets = moveInfo.relatedCommits.filter(r => !r.isSource);
+              if (targets.length > 0) {
+                parts.push(`Moved to: ${targets.map(t => t.message).join(', ')}`);
+              }
+            }
+            if (moveInfo.isTarget) {
+              const sources = moveInfo.relatedCommits.filter(r => r.isSource);
+              if (sources.length > 0) {
+                parts.push(`Received from: ${sources.map(s => s.message).join(', ')}`);
+              }
+            }
+            const files = [...new Set(moveInfo.files.map(f => f.path))];
+            if (files.length > 0) {
+              parts.push(`Files: ${files.join(', ')}`);
+            }
+            return parts.join('\n');
+          };
+
           // Handler for clicking the insertion zone
           const handleInsertClick = (targetHash: string, pos: 'before' | 'after') => {
             setInsertTargetHash(targetHash);
@@ -850,7 +1005,7 @@ export function CommitsList() {
                 </div>
               )}
               <div
-                className={`commit-item ${isSelected ? 'selected' : ''} ${isCurrent ? 'current' : ''} ${dropTargetClass} ${isEditing ? 'editing' : ''}`}
+                className={`commit-item ${isSelected ? 'selected' : ''} ${isCurrent ? 'current' : ''} ${dropTargetClass} ${isEditing ? 'editing' : ''} ${isBaseBranchCommit ? 'base-branch-commit' : ''} ${moveClass}`}
                 onClick={(e) => handleCommitClick(commit, index, e)}
                 onContextMenu={(e) => handleContextMenu(commit, e)}
                 onDragOver={(e) => handleDragOver(commit, e)}
@@ -860,7 +1015,17 @@ export function CommitsList() {
                 data-hash={commit.hash}
                 draggable
               >
-                {renderHash(commit)}
+                <div className="commit-hash-row">
+                  {renderHash(commit)}
+                  {isFromBaseBranch && state.loadedBaseBranch && (
+                    <span className="base-branch-tag">{state.loadedBaseBranch}</span>
+                  )}
+                  {hasMoveIndicator && (
+                    <span className="move-indicator" title={getMoveTooltip()}>
+                      {moveInfo.isSource && moveInfo.isTarget ? '⇄' : moveInfo.isSource ? '↑' : '↓'}
+                    </span>
+                  )}
+                </div>
                 <div className="commit-message" title={commit.message}>
                   {highlightText(subject, state.filterText, state.filterCaseSensitive, state.filterUseRegex)}
                 </div>
@@ -882,6 +1047,12 @@ export function CommitsList() {
             </React.Fragment>
           );
         })}
+        {/* Load base branch commits label */}
+        {state.baseBranch && (
+          <div className="load-base-commits" onClick={handleLoadBaseBranchCommits}>
+            Load commits from <span className="branch-name">{state.baseBranch}</span>
+          </div>
+        )}
       </div>
 
       {/* Context Menu */}

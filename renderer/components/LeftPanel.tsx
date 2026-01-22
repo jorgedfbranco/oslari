@@ -30,6 +30,11 @@ export function LeftPanel({ width, onCollapse }: LeftPanelProps) {
     const loadCommits = async () => {
       try {
         dispatchRef.current({ type: 'SET_LOADING', payload: { isLoading: true, message: 'Loading commits...' } });
+        // Reset branch commit count and loaded base branch when baseBranch changes (unless it's being set to null to load more commits)
+        if (state.baseBranch !== null) {
+          dispatchRef.current({ type: 'SET_BRANCH_COMMIT_COUNT', payload: null });
+          dispatchRef.current({ type: 'SET_LOADED_BASE_BRANCH', payload: null });
+        }
         const commits = await gitAPIRef.current.getCommits(state.currentBranch!, state.baseBranch);
         dispatchRef.current({ type: 'SET_COMMITS', payload: commits });
         // Auto-select the first commit and load its files

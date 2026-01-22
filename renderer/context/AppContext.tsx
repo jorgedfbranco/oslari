@@ -6,6 +6,7 @@ import type {
   Settings,
   AppInfo,
   GitLogEntry,
+  MoveHistoryEntry,
 } from '../../src/types';
 
 // State types
@@ -24,6 +25,8 @@ export interface AppState {
   commits: Commit[];
   selectedCommits: Set<string>;
   currentCommit: Commit | null;
+  branchCommitCount: number | null; // Number of commits belonging to branch (before loading base branch commits)
+  loadedBaseBranch: string | null; // The base branch name when "Load commits from X" was clicked
 
   // Files state
   files: FileChange[];
@@ -80,6 +83,9 @@ export interface AppState {
     originalHead: string | null;
     originalBranch: string | null;
   } | null;
+
+  // Move history tracking (session only)
+  moveHistory: MoveHistoryEntry[];
 }
 
 // Action types
@@ -113,6 +119,8 @@ type AppAction =
   | { type: 'SET_SETTINGS'; payload: Settings }
   | { type: 'SET_BASE_BRANCH'; payload: string | null }
   | { type: 'SET_DEFAULT_BASE_BRANCH'; payload: string | null }
+  | { type: 'SET_BRANCH_COMMIT_COUNT'; payload: number | null }
+  | { type: 'SET_LOADED_BASE_BRANCH'; payload: string | null }
   | { type: 'SET_BRANCHES'; payload: string[] }
   | { type: 'SET_CURRENT_BRANCH'; payload: string }
   | { type: 'ADD_GIT_LOG'; payload: GitLogEntry }
@@ -125,7 +133,9 @@ type AppAction =
   | { type: 'SELECT_DIFF_BLOCK'; payload: string[] }
   | { type: 'CLEAR_DIFF_SELECTION' }
   | { type: 'ENTER_EDIT_MODE'; payload: { commitHash: string; commitMessage: string; originalHead: string; originalBranch: string } }
-  | { type: 'EXIT_EDIT_MODE' };
+  | { type: 'EXIT_EDIT_MODE' }
+  | { type: 'RECORD_MOVE'; payload: MoveHistoryEntry }
+  | { type: 'CLEAR_MOVE_HISTORY' };
 
 // Initial state
 const initialState: AppState = {
@@ -137,6 +147,8 @@ const initialState: AppState = {
   commits: [],
   selectedCommits: new Set(),
   currentCommit: null,
+  branchCommitCount: null,
+  loadedBaseBranch: null,
   files: [],
   currentFile: null,
   currentDiff: null,
@@ -156,7 +168,7 @@ const initialState: AppState = {
   commitFilePaths: {},
   filePathsLoading: false,
   appInfo: { name: 'Oslari', version: '1.0.0' },
-  settings: { showFullCommitHashes: false },
+  settings: { showFullCommitHashes: false, grayOutBaseBranchCommits: true },
   gitLogs: [],
   isLoading: false,
   loadingMessage: '',
@@ -165,6 +177,7 @@ const initialState: AppState = {
   binaryExtensionsVersion: 0,
   selectedDiffLines: new Set(),
   editMode: null,
+  moveHistory: [],
 };
 
 // Reducer
@@ -258,10 +271,14 @@ function appReducer(state: AppState, action: AppAction): AppState {
       return { ...state, baseBranch: action.payload };
     case 'SET_DEFAULT_BASE_BRANCH':
       return { ...state, defaultBaseBranch: action.payload };
+    case 'SET_BRANCH_COMMIT_COUNT':
+      return { ...state, branchCommitCount: action.payload };
+    case 'SET_LOADED_BASE_BRANCH':
+      return { ...state, loadedBaseBranch: action.payload };
     case 'SET_BRANCHES':
       return { ...state, branches: action.payload };
     case 'SET_CURRENT_BRANCH':
-      return { ...state, currentBranch: action.payload };
+      return { ...state, currentBranch: action.payload, moveHistory: [] };
     case 'ADD_GIT_LOG':
       return { ...state, gitLogs: [...state.gitLogs, action.payload] };
     case 'CLEAR_GIT_LOGS':
@@ -310,6 +327,10 @@ function appReducer(state: AppState, action: AppAction): AppState {
       };
     case 'EXIT_EDIT_MODE':
       return { ...state, editMode: null };
+    case 'RECORD_MOVE':
+      return { ...state, moveHistory: [...state.moveHistory, action.payload] };
+    case 'CLEAR_MOVE_HISTORY':
+      return { ...state, moveHistory: [] };
     default:
       return state;
   }

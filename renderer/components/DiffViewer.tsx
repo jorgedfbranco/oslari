@@ -133,6 +133,45 @@ export function DiffViewer() {
     dispatch({ type: 'TOGGLE_SYNTAX_HIGHLIGHTING' });
   }, [dispatch]);
 
+  // Compute moved lines for the current commit/file based on move history
+  const movedLines = useMemo(() => {
+    const result = {
+      // Lines that were moved TO this commit (received) - these appear as additions
+      receivedAdditions: new Set<string>(),
+      // Lines that were moved FROM this commit (sent) - these appear as deletions
+      sentDeletions: new Set<string>(),
+    };
+
+    if (!state.currentCommit || !state.currentFile) return result;
+
+    const currentSubject = state.currentCommit.message.split('\n')[0];
+
+    for (const move of state.moveHistory) {
+      // Only consider moves for the current file
+      if (move.filePath !== state.currentFile) continue;
+      if (!move.movedContent) continue;
+
+      const sourceSubject = move.sourceCommitMessage.split('\n')[0];
+      const targetSubject = move.targetCommitMessage.split('\n')[0];
+
+      // If this commit is the target, additions here came from the source
+      if (targetSubject === currentSubject) {
+        for (const line of move.movedContent.additions) {
+          result.receivedAdditions.add(line);
+        }
+      }
+
+      // If this commit is the source, deletions here went to the target
+      if (sourceSubject === currentSubject) {
+        for (const line of move.movedContent.deletions) {
+          result.sentDeletions.add(line);
+        }
+      }
+    }
+
+    return result;
+  }, [state.moveHistory, state.currentCommit, state.currentFile]);
+
   if (!state.currentDiff) {
     return (
       <>
@@ -262,6 +301,7 @@ export function DiffViewer() {
             selectedLines={state.selectedDiffLines}
             onLineClick={handleLineClick}
             onBlockSelect={handleBlockSelect}
+            movedLines={movedLines}
           />
         </DiffDragContext.Provider>
       </div>
@@ -276,6 +316,11 @@ export function DiffViewer() {
   );
 }
 
+interface MovedLinesInfo {
+  receivedAdditions: Set<string>;
+  sentDeletions: Set<string>;
+}
+
 interface DiffContentProps {
   diff: FileDiff;
   fileContents: { oldContent: string; newContent: string; rawDiff: string } | null;
@@ -288,6 +333,7 @@ interface DiffContentProps {
   selectedLines: Set<string>;
   onLineClick: (lineKey: string) => void;
   onBlockSelect: (hunkIndex: number, lineIndex: number) => void;
+  movedLines?: MovedLinesInfo;
 }
 
 // Drag context for diff lines
@@ -322,6 +368,7 @@ function DiffRow({
   lineKey,
   onLineClick,
   onBlockSelect,
+  isMoved = false,
 }: {
   oldNum: number | string | null;
   newNum: number | string | null;
@@ -336,6 +383,7 @@ function DiffRow({
   lineKey?: string;
   onLineClick?: (lineKey: string, event: React.MouseEvent) => void;
   onBlockSelect?: (lineKey: string) => void;
+  isMoved?: boolean;
 }) {
   const dragContext = React.useContext(DiffDragContext);
 
@@ -458,7 +506,12 @@ function DiffRow({
 
   const oldCell = <td className={`diff-line-num ${oldNumClass} ${selectedClass}`}>{oldNum ?? ''}</td>;
   const newCell = <td className={`diff-line-num ${newNumClass} ${selectedClass}`}>{newNum ?? ''}</td>;
-  const codeCell = <td className={`diff-line-code ${codeClass} ${selectedClass}`} dangerouslySetInnerHTML={{ __html: codeHtml || ' ' }} />;
+  const codeCell = (
+    <td className={`diff-line-code ${codeClass} ${selectedClass}`}>
+      <span dangerouslySetInnerHTML={{ __html: codeHtml || ' ' }} />
+      {isMoved && <span className="moved-line-tag">Added</span>}
+    </td>
+  );
 
   if (newLineNumPosition === 'right') {
     return (
@@ -484,23 +537,23 @@ function DiffRow({
   );
 }
 
-function DiffContent({ diff, fileContents, viewMode, contextMode, syntaxHighlight, showWhitespace, filePath, newLineNumPosition, selectedLines, onLineClick, onBlockSelect }: DiffContentProps) {
+function DiffContent({ diff, fileContents, viewMode, contextMode, syntaxHighlight, showWhitespace, filePath, newLineNumPosition, selectedLines, onLineClick, onBlockSelect, movedLines }: DiffContentProps) {
   if (contextMode === 'full' && fileContents) {
     // Full file mode - show entire file with changes highlighted
     if (viewMode === 'side-by-side') {
-      return <SideBySideFullFile fileContents={fileContents} diff={diff} syntaxHighlight={syntaxHighlight} showWhitespace={showWhitespace} filePath={filePath} selectedLines={selectedLines} onLineClick={onLineClick} onBlockSelect={onBlockSelect} />;
+      return <SideBySideFullFile fileContents={fileContents} diff={diff} syntaxHighlight={syntaxHighlight} showWhitespace={showWhitespace} filePath={filePath} selectedLines={selectedLines} onLineClick={onLineClick} onBlockSelect={onBlockSelect} movedLines={movedLines} />;
     }
-    return <UnifiedFullFile fileContents={fileContents} diff={diff} syntaxHighlight={syntaxHighlight} showWhitespace={showWhitespace} filePath={filePath} newLineNumPosition={newLineNumPosition} selectedLines={selectedLines} onLineClick={onLineClick} onBlockSelect={onBlockSelect} />;
+    return <UnifiedFullFile fileContents={fileContents} diff={diff} syntaxHighlight={syntaxHighlight} showWhitespace={showWhitespace} filePath={filePath} newLineNumPosition={newLineNumPosition} selectedLines={selectedLines} onLineClick={onLineClick} onBlockSelect={onBlockSelect} movedLines={movedLines} />;
   }
 
   // Changes mode - show only hunks with expandable context
   if (viewMode === 'unified') {
-    return <UnifiedDiffView diff={diff} fileContents={fileContents} syntaxHighlight={syntaxHighlight} showWhitespace={showWhitespace} filePath={filePath} newLineNumPosition={newLineNumPosition} selectedLines={selectedLines} onLineClick={onLineClick} onBlockSelect={onBlockSelect} />;
+    return <UnifiedDiffView diff={diff} fileContents={fileContents} syntaxHighlight={syntaxHighlight} showWhitespace={showWhitespace} filePath={filePath} newLineNumPosition={newLineNumPosition} selectedLines={selectedLines} onLineClick={onLineClick} onBlockSelect={onBlockSelect} movedLines={movedLines} />;
   }
   if (viewMode === 'inline') {
-    return <InlineDiffView diff={diff} fileContents={fileContents} syntaxHighlight={syntaxHighlight} showWhitespace={showWhitespace} filePath={filePath} newLineNumPosition={newLineNumPosition} selectedLines={selectedLines} onLineClick={onLineClick} onBlockSelect={onBlockSelect} />;
+    return <InlineDiffView diff={diff} fileContents={fileContents} syntaxHighlight={syntaxHighlight} showWhitespace={showWhitespace} filePath={filePath} newLineNumPosition={newLineNumPosition} selectedLines={selectedLines} onLineClick={onLineClick} onBlockSelect={onBlockSelect} movedLines={movedLines} />;
   }
-  return <SideBySideDiffView diff={diff} fileContents={fileContents} syntaxHighlight={syntaxHighlight} showWhitespace={showWhitespace} filePath={filePath} selectedLines={selectedLines} onLineClick={onLineClick} onBlockSelect={onBlockSelect} />;
+  return <SideBySideDiffView diff={diff} fileContents={fileContents} syntaxHighlight={syntaxHighlight} showWhitespace={showWhitespace} filePath={filePath} selectedLines={selectedLines} onLineClick={onLineClick} onBlockSelect={onBlockSelect} movedLines={movedLines} />;
 }
 
 // Helper to visualize whitespace characters in HTML
@@ -606,7 +659,7 @@ function ExpandRow({
 }
 
 // Unified view for Changes mode
-function UnifiedDiffView({ diff, fileContents, syntaxHighlight, showWhitespace, filePath, newLineNumPosition, selectedLines, onLineClick, onBlockSelect }: {
+function UnifiedDiffView({ diff, fileContents, syntaxHighlight, showWhitespace, filePath, newLineNumPosition, selectedLines, onLineClick, onBlockSelect, movedLines }: {
   diff: FileDiff;
   fileContents: { oldContent: string; newContent: string } | null;
   syntaxHighlight: boolean;
@@ -616,6 +669,7 @@ function UnifiedDiffView({ diff, fileContents, syntaxHighlight, showWhitespace, 
   selectedLines: Set<string>;
   onLineClick: (lineKey: string) => void;
   onBlockSelect: (hunkIndex: number, lineIndex: number) => void;
+  movedLines?: MovedLinesInfo;
 }) {
   const highlightCode = useHighlightCode(syntaxHighlight, showWhitespace);
   const [expandedRanges, setExpandedRanges] = useState<ExpandedRange[]>([]);
@@ -782,9 +836,20 @@ function UnifiedDiffView({ diff, fileContents, syntaxHighlight, showWhitespace, 
 
     // Add hunk lines
     hunk.lines.forEach((line, lineIndex) => {
-      const rowClass = line.type === 'addition' ? 'addition' : line.type === 'deletion' ? 'deletion' : '';
       const lineKey = `${hunkIndex}-${lineIndex}`;
       const isSelectable = line.type === 'addition' || line.type === 'deletion';
+
+      // Check if this line was moved
+      const isMoved = movedLines && (
+        (line.type === 'addition' && movedLines.receivedAdditions.has(line.content)) ||
+        (line.type === 'deletion' && movedLines.sentDeletions.has(line.content))
+      );
+
+      const rowClass = [
+        line.type === 'addition' ? 'addition' : line.type === 'deletion' ? 'deletion' : '',
+        isMoved ? 'moved-line' : '',
+      ].filter(Boolean).join(' ');
+
       rows.push(
         <DiffRow
           key={`line-${hunkIndex}-${lineIndex}`}
@@ -801,6 +866,7 @@ function UnifiedDiffView({ diff, fileContents, syntaxHighlight, showWhitespace, 
           lineKey={lineKey}
           onLineClick={onLineClick}
           onBlockSelect={() => onBlockSelect(hunkIndex, lineIndex)}
+          isMoved={isMoved && line.type === 'addition'}
         />
       );
     });
@@ -892,7 +958,7 @@ function UnifiedDiffView({ diff, fileContents, syntaxHighlight, showWhitespace, 
 }
 
 // Unified view for Full File mode
-function UnifiedFullFile({ fileContents, diff, syntaxHighlight, showWhitespace, filePath, newLineNumPosition, selectedLines, onLineClick, onBlockSelect }: {
+function UnifiedFullFile({ fileContents, diff, syntaxHighlight, showWhitespace, filePath, newLineNumPosition, selectedLines, onLineClick, onBlockSelect, movedLines }: {
   fileContents: { oldContent: string; newContent: string };
   diff: FileDiff;
   syntaxHighlight: boolean;
@@ -902,6 +968,7 @@ function UnifiedFullFile({ fileContents, diff, syntaxHighlight, showWhitespace, 
   selectedLines: Set<string>;
   onLineClick: (lineKey: string) => void;
   onBlockSelect: (hunkIndex: number, lineIndex: number) => void;
+  movedLines?: MovedLinesInfo;
 }) {
   // Note: Selection in Full File mode is not yet implemented - would require mapping rows back to hunks
   const highlightCode = useHighlightCode(syntaxHighlight, showWhitespace);
@@ -955,21 +1022,34 @@ function UnifiedFullFile({ fileContents, diff, syntaxHighlight, showWhitespace, 
     <div className="diff-table-wrapper">
       <table className="diff-table">
         <tbody>
-          {rows.map((row, index) => (
-            <DiffRow
-              key={index}
-              oldNum={row.oldNum}
-              newNum={row.newNum}
-              codeHtml={row.type === 'deletion'
-                ? highlightedOldLines[row.oldNum! - 1] || escapeHtml(row.content) || ' '
-                : highlightCode(row.content, filePath) || ' '}
-              rowClass={row.type === 'addition' ? 'addition' : row.type === 'deletion' ? 'deletion' : ''}
-              newLineNumPosition={newLineNumPosition}
-              oldNumClass={row.type === 'deletion' ? 'deletion' : ''}
-              newNumClass={row.type === 'addition' ? 'addition' : ''}
-              codeClass={row.type === 'addition' ? 'addition' : row.type === 'deletion' ? 'deletion' : ''}
-            />
-          ))}
+          {rows.map((row, index) => {
+            // Check if this line was moved
+            const isMoved = movedLines && (
+              (row.type === 'addition' && movedLines.receivedAdditions.has(row.content)) ||
+              (row.type === 'deletion' && movedLines.sentDeletions.has(row.content))
+            );
+            const rowClass = [
+              row.type === 'addition' ? 'addition' : row.type === 'deletion' ? 'deletion' : '',
+              isMoved ? 'moved-line' : '',
+            ].filter(Boolean).join(' ');
+
+            return (
+              <DiffRow
+                key={index}
+                oldNum={row.oldNum}
+                newNum={row.newNum}
+                codeHtml={row.type === 'deletion'
+                  ? highlightedOldLines[row.oldNum! - 1] || escapeHtml(row.content) || ' '
+                  : highlightCode(row.content, filePath) || ' '}
+                rowClass={rowClass}
+                newLineNumPosition={newLineNumPosition}
+                oldNumClass={row.type === 'deletion' ? 'deletion' : ''}
+                newNumClass={row.type === 'addition' ? 'addition' : ''}
+                codeClass={rowClass}
+                isMoved={isMoved && row.type === 'addition'}
+              />
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -977,7 +1057,7 @@ function UnifiedFullFile({ fileContents, diff, syntaxHighlight, showWhitespace, 
 }
 
 // Inline diff view - shows character-level changes
-function InlineDiffView({ diff, fileContents, syntaxHighlight, showWhitespace, filePath, newLineNumPosition, selectedLines, onLineClick, onBlockSelect }: {
+function InlineDiffView({ diff, fileContents, syntaxHighlight, showWhitespace, filePath, newLineNumPosition, selectedLines, onLineClick, onBlockSelect, movedLines }: {
   diff: FileDiff;
   fileContents: { oldContent: string; newContent: string } | null;
   syntaxHighlight: boolean;
@@ -987,6 +1067,7 @@ function InlineDiffView({ diff, fileContents, syntaxHighlight, showWhitespace, f
   selectedLines: Set<string>;
   onLineClick: (lineKey: string) => void;
   onBlockSelect: (hunkIndex: number, lineIndex: number) => void;
+  movedLines?: MovedLinesInfo;
 }) {
   const highlightCode = useHighlightCode(syntaxHighlight, showWhitespace);
 
@@ -1186,15 +1267,26 @@ function InlineDiffView({ diff, fileContents, syntaxHighlight, showWhitespace, f
             <React.Fragment key={hunkIndex}>
               {renderExpandSection(hunkIndex)}
               {hunk.processedLines.map((line, lineIndex) => {
-                const rowClass = line.type === 'addition' ? 'addition inline-diff-row' :
-                                 line.type === 'deletion' ? 'deletion inline-diff-row' :
-                                 line.type === 'modified' ? 'inline-modified inline-diff-row' : '';
                 const isSelectable = line.type !== 'context';
                 // For selection, use the first original line index
                 const primaryLineIndex = line.originalLineIndices[0];
                 const lineKey = `${hunkIndex}-${primaryLineIndex}`;
                 // Check if any of the original lines are selected
                 const isSelected = line.originalLineIndices.some(idx => selectedLines.has(`${hunkIndex}-${idx}`));
+
+                // Check if this line was moved
+                const isMoved = movedLines && (
+                  (line.type === 'addition' && movedLines.receivedAdditions.has(line.content)) ||
+                  (line.type === 'deletion' && movedLines.sentDeletions.has(line.content))
+                );
+
+                const rowClass = [
+                  line.type === 'addition' ? 'addition inline-diff-row' :
+                  line.type === 'deletion' ? 'deletion inline-diff-row' :
+                  line.type === 'modified' ? 'inline-modified inline-diff-row' : '',
+                  isMoved ? 'moved-line' : '',
+                ].filter(Boolean).join(' ');
+
                 return (
                   <DiffRow
                     key={lineIndex}
@@ -1212,6 +1304,7 @@ function InlineDiffView({ diff, fileContents, syntaxHighlight, showWhitespace, f
                       line.originalLineIndices.forEach(idx => onLineClick(`${hunkIndex}-${idx}`));
                     }}
                     onBlockSelect={() => onBlockSelect(hunkIndex, primaryLineIndex)}
+                    isMoved={isMoved && line.type === 'addition'}
                   />
                 );
               })}
@@ -1298,7 +1391,7 @@ function longestCommonSubsequence(a: string, b: string): string {
 }
 
 // Side-by-side view for Changes mode
-function SideBySideDiffView({ diff, fileContents, syntaxHighlight, showWhitespace, filePath, selectedLines, onLineClick, onBlockSelect }: {
+function SideBySideDiffView({ diff, fileContents, syntaxHighlight, showWhitespace, filePath, selectedLines, onLineClick, onBlockSelect, movedLines }: {
   diff: FileDiff;
   fileContents: { oldContent: string; newContent: string } | null;
   syntaxHighlight: boolean;
@@ -1307,6 +1400,7 @@ function SideBySideDiffView({ diff, fileContents, syntaxHighlight, showWhitespac
   selectedLines: Set<string>;
   onLineClick: (lineKey: string) => void;
   onBlockSelect: (hunkIndex: number, lineIndex: number) => void;
+  movedLines?: MovedLinesInfo;
 }) {
   // Note: Selection in side-by-side mode would require tracking original hunk/line indices
   const highlightCode = useHighlightCode(syntaxHighlight, showWhitespace);
@@ -1355,10 +1449,12 @@ function SideBySideDiffView({ diff, fileContents, syntaxHighlight, showWhitespac
           <table className="diff-table">
             <tbody>
               {groupedLines.map((group, index) => {
-                const rowClass = group.left?.type === 'deletion' ? 'deletion' : '';
+                const isDeletion = group.left?.type === 'deletion';
+                const isMoved = isDeletion && movedLines && group.left && movedLines.sentDeletions.has(group.left.content);
+                const rowClass = [isDeletion ? 'deletion' : '', isMoved ? 'moved-line' : ''].filter(Boolean).join(' ');
                 return (
                   <tr key={index} className={`diff-row ${rowClass}`}>
-                    <td className={`diff-line-num ${rowClass}`}>{group.left?.oldLineNumber || ''}</td>
+                    <td className={`diff-line-num ${isDeletion ? 'deletion' : ''}`}>{group.left?.oldLineNumber || ''}</td>
                     <td
                       className={`diff-line-code ${rowClass}`}
                       dangerouslySetInnerHTML={{
@@ -1377,16 +1473,18 @@ function SideBySideDiffView({ diff, fileContents, syntaxHighlight, showWhitespac
           <table className="diff-table">
             <tbody>
               {groupedLines.map((group, index) => {
-                const rowClass = group.right?.type === 'addition' ? 'addition' : '';
+                const isAddition = group.right?.type === 'addition';
+                const isMoved = isAddition && movedLines && group.right && movedLines.receivedAdditions.has(group.right.content);
+                const rowClass = [isAddition ? 'addition' : '', isMoved ? 'moved-line' : ''].filter(Boolean).join(' ');
                 return (
                   <tr key={index} className={`diff-row ${rowClass}`}>
-                    <td className={`diff-line-num ${rowClass}`}>{group.right?.newLineNumber || ''}</td>
-                    <td
-                      className={`diff-line-code ${rowClass}`}
-                      dangerouslySetInnerHTML={{
+                    <td className={`diff-line-num ${isAddition ? 'addition' : ''}`}>{group.right?.newLineNumber || ''}</td>
+                    <td className={`diff-line-code ${rowClass}`}>
+                      <span dangerouslySetInnerHTML={{
                         __html: group.right ? highlightCode(group.right.content, filePath) || ' ' : ' '
-                      }}
-                    />
+                      }} />
+                      {isMoved && <span className="moved-line-tag">Added</span>}
+                    </td>
                   </tr>
                 );
               })}
@@ -1399,7 +1497,7 @@ function SideBySideDiffView({ diff, fileContents, syntaxHighlight, showWhitespac
 }
 
 // Side-by-side view for Full File mode
-function SideBySideFullFile({ fileContents, diff, syntaxHighlight, showWhitespace, filePath, selectedLines, onLineClick, onBlockSelect }: {
+function SideBySideFullFile({ fileContents, diff, syntaxHighlight, showWhitespace, filePath, selectedLines, onLineClick, onBlockSelect, movedLines }: {
   fileContents: { oldContent: string; newContent: string };
   diff: FileDiff;
   syntaxHighlight: boolean;
@@ -1408,6 +1506,7 @@ function SideBySideFullFile({ fileContents, diff, syntaxHighlight, showWhitespac
   selectedLines: Set<string>;
   onLineClick: (lineKey: string) => void;
   onBlockSelect: (hunkIndex: number, lineIndex: number) => void;
+  movedLines?: MovedLinesInfo;
 }) {
   // Note: Selection in Full File mode is not yet implemented
   const highlightCode = useHighlightCode(syntaxHighlight, showWhitespace);
@@ -1437,11 +1536,13 @@ function SideBySideFullFile({ fileContents, diff, syntaxHighlight, showWhitespac
               {oldLines.map((line, index) => {
                 const lineNum = index + 1;
                 const isDeleted = deletedLineNums.has(lineNum);
+                const isMoved = isDeleted && movedLines && movedLines.sentDeletions.has(line);
+                const rowClass = [isDeleted ? 'deletion' : '', isMoved ? 'moved-line' : ''].filter(Boolean).join(' ');
                 return (
-                  <tr key={index} className={`diff-row ${isDeleted ? 'deletion' : ''}`}>
+                  <tr key={index} className={`diff-row ${rowClass}`}>
                     <td className={`diff-line-num ${isDeleted ? 'deletion' : ''}`}>{lineNum}</td>
                     <td
-                      className={`diff-line-code ${isDeleted ? 'deletion' : ''}`}
+                      className={`diff-line-code ${rowClass}`}
                       dangerouslySetInnerHTML={{ __html: highlightCode(line, filePath) || ' ' }}
                     />
                   </tr>
@@ -1458,13 +1559,15 @@ function SideBySideFullFile({ fileContents, diff, syntaxHighlight, showWhitespac
               {newLines.map((line, index) => {
                 const lineNum = index + 1;
                 const isAdded = added.has(lineNum);
+                const isMoved = isAdded && movedLines && movedLines.receivedAdditions.has(line);
+                const rowClass = [isAdded ? 'addition' : '', isMoved ? 'moved-line' : ''].filter(Boolean).join(' ');
                 return (
-                  <tr key={index} className={`diff-row ${isAdded ? 'addition' : ''}`}>
+                  <tr key={index} className={`diff-row ${rowClass}`}>
                     <td className={`diff-line-num ${isAdded ? 'addition' : ''}`}>{lineNum}</td>
-                    <td
-                      className={`diff-line-code ${isAdded ? 'addition' : ''}`}
-                      dangerouslySetInnerHTML={{ __html: highlightCode(line, filePath) || ' ' }}
-                    />
+                    <td className={`diff-line-code ${rowClass}`}>
+                      <span dangerouslySetInnerHTML={{ __html: highlightCode(line, filePath) || ' ' }} />
+                      {isMoved && <span className="moved-line-tag">Added</span>}
+                    </td>
                   </tr>
                 );
               })}

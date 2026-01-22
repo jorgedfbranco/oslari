@@ -53,6 +53,7 @@ interface AppSettings extends Settings {
   preserveOriginalAuthor: boolean;
   diffWhiteText: boolean;
   showWhitespace: boolean;
+  grayOutBaseBranchCommits: boolean;
 }
 
 const defaultSettings: AppSettings = {
@@ -62,6 +63,7 @@ const defaultSettings: AppSettings = {
   preserveOriginalAuthor: false,
   diffWhiteText: false,
   showWhitespace: true,
+  grayOutBaseBranchCommits: true,
 };
 let settings: AppSettings = { ...defaultSettings };
 const settingsFile = path.join(userDataPath, 'settings.json');
@@ -413,6 +415,16 @@ function buildMenu(): void {
           click: (menuItem) => {
             settings.preserveOriginalAuthor = menuItem.checked;
             saveSettings();
+          },
+        },
+        {
+          label: 'Gray Out Base Branch Commits',
+          type: 'checkbox',
+          checked: settings.grayOutBaseBranchCommits,
+          click: (menuItem) => {
+            settings.grayOutBaseBranchCommits = menuItem.checked;
+            saveSettings();
+            mainWindow?.webContents.send('settings-changed', settings);
           },
         },
         { type: 'separator' },
